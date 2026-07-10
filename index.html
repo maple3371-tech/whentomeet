@@ -14,6 +14,8 @@
   --accent: #2563eb;
   --accent-soft: #dbeafe;
   --mine: #22c55e;
+  --everyone: #f97316;
+  --everyone-soft: #ffedd5;
 }
 
 * { box-sizing: border-box; }
@@ -79,6 +81,7 @@ input {
 .legend i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; vertical-align: -2px; margin-right: 5px; }
 .legend .mine { background: var(--mine); }
 .legend .heat { background: var(--accent); opacity: .65; }
+.legend .everyone { background: var(--everyone); }
 .calendar {
   display: grid;
   grid-template-columns: repeat(7, minmax(120px, 1fr));
@@ -113,7 +116,9 @@ input {
   background: #f1f5f9;
 }
 .mini-slot.mine { box-shadow: inset 0 0 0 2px var(--mine); }
+.mini-slot.everyone { background: var(--everyone) !important; opacity: 1 !important; }
 .member-count { color: var(--muted); font-size: 12px; margin-top: 6px; }
+.member-count .everyone-text { color: #c2410c; font-weight: 900; }
 dialog {
   width: min(760px, calc(100vw - 24px));
   border: 0;
@@ -123,6 +128,25 @@ dialog {
 dialog::backdrop { background: rgba(15, 23, 42, .35); }
 .dialog-card { padding: 20px; }
 .dialog-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
+
+.my-groups-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
+.my-groups-header h3 { margin: 0; font-size: 16px; }
+.group-list { display: grid; gap: 10px; margin-top: 12px; }
+.group-card {
+  border: 1px solid var(--line);
+  background: #f9fafb;
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.group-card strong { display: block; }
+.group-card small { color: var(--muted); display: block; margin-top: 4px; }
+.group-card button { flex: 0 0 auto; }
+.empty-list { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
+
 .slot-editor {
   display: grid;
   grid-template-columns: 78px 1fr;
@@ -141,9 +165,14 @@ dialog::backdrop { background: rgba(15, 23, 42, .35); }
   user-select: none;
 }
 .slot.selected { background: #dcfce7; border-color: #22c55e; font-weight: 800; }
+.slot.everyone { background: var(--everyone-soft); border-color: var(--everyone); }
+.slot .slot-main { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.slot .slot-count { color: var(--muted); font-size: 12px; font-weight: 700; }
+.slot.everyone .slot-count { color: #c2410c; }
 menu { display: flex; justify-content: flex-end; gap: 10px; padding: 0; margin: 18px 0 0; }
 @media (max-width: 760px) {
   .topbar, .row { flex-direction: column; align-items: stretch; }
+  .group-card { align-items: stretch; flex-direction: column; }
   .calendar { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
   .weekday { display: none; }
 }
@@ -174,6 +203,14 @@ menu { display: flex; justify-content: flex-end; gap: 10px; padding: 0; margin: 
         <button id="joinGroupBtn">그룹 들어가기</button>
       </div>
       <p class="hint">그룹 코드를 아는 로그인 사용자만 들어올 수 있게 설계했습니다.</p>
+
+      <div class="my-groups-header">
+        <h3>내가 참여한 일정</h3>
+        <button id="loadMyGroupsBtn" class="ghost">확인하기</button>
+      </div>
+      <div id="myGroupsList" class="group-list">
+        <p class="empty-list">로그인 후 확인하기를 누르면 내가 참여한 모든 그룹 코드와 일정을 볼 수 있어요.</p>
+      </div>
     </section>
 
     <section id="roomPanel" class="panel hidden">
@@ -194,6 +231,7 @@ menu { display: flex; justify-content: flex-end; gap: 10px; padding: 0; margin: 
       <div class="legend">
         <span><i class="mine"></i> 내가 가능</span>
         <span><i class="heat"></i> 가능 인원 많음</span>
+        <span><i class="everyone"></i> 모두 가능</span>
         <button id="saveBtn">내 일정 저장</button>
       </div>
 
@@ -231,6 +269,7 @@ import {
   doc,
   collection,
   getDoc,
+  getDocs,
   setDoc,
   updateDoc,
   onSnapshot,
@@ -280,10 +319,13 @@ onAuthStateChanged(auth, (user) => {
   $("loginBtn").classList.toggle("hidden", !!user);
   $("logoutBtn").classList.toggle("hidden", !user);
   setButtonsEnabled(!!user);
+  if (!user) {
+    $("myGroupsList").innerHTML = `<p class="empty-list">로그인 후 확인하기를 누르면 내가 참여한 모든 그룹 코드와 일정을 볼 수 있어요.</p>`;
+  }
 });
 
 function setButtonsEnabled(enabled) {
-  ["createGroupBtn", "joinGroupBtn", "saveBtn"].forEach(id => $(id).disabled = !enabled);
+  ["createGroupBtn", "joinGroupBtn", "saveBtn", "loadMyGroupsBtn"].forEach(id => $(id).disabled = !enabled);
 }
 
 $("createGroupBtn").onclick = async () => {
@@ -303,6 +345,7 @@ $("createGroupBtn").onclick = async () => {
     createdAt: serverTimestamp()
   });
   openGroup(groupId);
+  await loadMyGroups();
 };
 
 $("joinGroupBtn").onclick = async () => {
@@ -320,7 +363,46 @@ $("joinGroupBtn").onclick = async () => {
     }
   });
   openGroup(groupId);
+  await loadMyGroups();
 };
+
+$("loadMyGroupsBtn").onclick = loadMyGroups;
+
+async function loadMyGroups() {
+  requireLogin();
+  const list = $("myGroupsList");
+  list.innerHTML = `<p class="empty-list">참여한 일정을 불러오는 중이에요...</p>`;
+
+  const snap = await getDocs(collection(db, "groups"));
+  const groups = [];
+  snap.forEach((docSnap) => {
+    const data = docSnap.data();
+    if (data.members && data.members[currentUser.uid]) {
+      groups.push({ id: docSnap.id, ...data });
+    }
+  });
+
+  groups.sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id, "ko"));
+
+  if (groups.length === 0) {
+    list.innerHTML = `<p class="empty-list">아직 참여한 일정이 없어요. 그룹을 만들거나 코드를 입력해 들어가면 여기에 표시돼요.</p>`;
+    return;
+  }
+
+  list.innerHTML = "";
+  groups.forEach((group) => {
+    const memberCount = Object.keys(group.members || {}).length;
+    const card = el("div", "group-card");
+    const info = document.createElement("div");
+    info.innerHTML = `<strong>${escapeHtml(group.name || "이름 없는 일정")}</strong><small>코드 ${group.id} · 참여자 ${memberCount}명</small>`;
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.textContent = "열기";
+    openBtn.onclick = () => openGroup(group.id);
+    card.append(info, openBtn);
+    list.append(card);
+  });
+}
 
 $("copyCodeBtn").onclick = async () => {
   await navigator.clipboard.writeText(currentGroupId);
@@ -418,7 +500,8 @@ function renderCalendar() {
   if (!currentGroup) return;
   const y = viewDate.getFullYear();
   const m = viewDate.getMonth();
-  $("monthLabel").textContent = `${y}년 ${m + 1}월`;
+  const total = getTotalMembers();
+  $("monthLabel").textContent = `${y}년 ${m + 1}월 · 참여자 ${total}명`;
   const cal = $("calendar");
   cal.innerHTML = "";
   weekdays.forEach(w => cal.append(el("div", "weekday", w)));
@@ -437,18 +520,38 @@ function renderCalendar() {
 
     const mini = el("div", "mini-slots");
     const mySlots = currentAvailability[key] || [];
+    let everyoneSlotCount = 0;
     for (let s = 0; s < SLOT_COUNT; s += 2) {
       const cell = el("div", "mini-slot");
-      const count = countAvailableMembers(key, s) + countAvailableMembers(key, s + 1);
-      cell.style.opacity = Math.min(1, 0.15 + count * 0.18);
-      if (count > 0) cell.style.background = "var(--accent)";
+      const firstCount = countAvailableMembers(key, s);
+      const secondCount = countAvailableMembers(key, s + 1);
+      const maxCount = Math.max(firstCount, secondCount);
+      const hasEveryone = total > 0 && (firstCount === total || secondCount === total);
+      if (firstCount === total && total > 0) everyoneSlotCount++;
+      if (secondCount === total && total > 0) everyoneSlotCount++;
+      cell.style.opacity = total > 0 ? Math.min(1, 0.18 + (maxCount / total) * 0.82) : 0.18;
+      if (maxCount > 0) cell.style.background = "var(--accent)";
+      if (hasEveryone) cell.classList.add("everyone");
       if (mySlots.includes(s) || mySlots.includes(s + 1)) cell.classList.add("mine");
+      cell.title = hasEveryone ? "모두 가능한 시간 있음" : `최대 ${maxCount}/${total}명 가능`;
       mini.append(cell);
     }
     dayEl.append(mini);
-    dayEl.append(el("div", "member-count", `가능 표시: ${countDayMembers(key)}명`));
+    const summary = el("div", "member-count");
+    summary.innerHTML = everyoneSlotCount > 0
+      ? `가능 표시: ${countDayMembers(key)}명 · <span class="everyone-text">모두 가능 ${everyoneSlotCount}칸</span>`
+      : `가능 표시: ${countDayMembers(key)}명`;
+    dayEl.append(summary);
     cal.append(dayEl);
   }
+}
+
+function getTotalMembers() {
+  const memberIds = new Set([
+    ...Object.keys(currentGroup?.members || {}),
+    ...Object.keys(availabilityByUser || {})
+  ]);
+  return memberIds.size;
 }
 
 function countAvailableMembers(dateKey, slotIndex) {
@@ -475,12 +578,17 @@ function renderSlotEditor() {
   const editor = $("slotEditor");
   editor.innerHTML = "";
   const selected = new Set(currentAvailability[editingDateKey] || []);
+  const total = getTotalMembers();
   for (let i = 0; i < SLOT_COUNT; i++) {
     const label = minutesToText(START_HOUR * 60 + i * SLOT_MINUTES);
+    const count = countAvailableMembers(editingDateKey, i);
+    const everyone = total > 0 && count === total;
     editor.append(el("div", "time-label", label));
-    const slot = el("div", "slot", selected.has(i) ? "가능" : "불가능");
+    const slot = el("div", "slot");
+    slot.innerHTML = `<div class="slot-main"><span>${selected.has(i) ? "가능" : "불가능"}</span><span class="slot-count">${everyone ? "모두 가능" : `${count}/${total}명 가능`}</span></div>`;
     slot.dataset.index = i;
     slot.classList.toggle("selected", selected.has(i));
+    slot.classList.toggle("everyone", everyone);
     slot.onmousedown = (e) => {
       e.preventDefault();
       isDragging = true;
@@ -523,6 +631,15 @@ function toDateKey(date) {
 function parseDateKey(key) {
   const [y, m, d] = key.split("-").map(Number);
   return new Date(y, m - 1, d);
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
 }
 
 function el(tag, className, text = "") {
