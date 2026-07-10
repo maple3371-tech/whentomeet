@@ -16,6 +16,8 @@
   --mine: #22c55e;
   --everyone: #f97316;
   --everyone-soft: #ffedd5;
+  --danger: #dc2626;
+  --danger-soft: #fee2e2;
 }
 
 * { box-sizing: border-box; }
@@ -35,10 +37,8 @@ button {
   cursor: pointer;
   font-weight: 700;
 }
-button.ghost {
-  background: #eef2ff;
-  color: #1e3a8a;
-}
+button.ghost { background: #eef2ff; color: #1e3a8a; }
+button.danger { background: var(--danger-soft); color: var(--danger); }
 button:disabled { opacity: .45; cursor: not-allowed; }
 input {
   width: 100%;
@@ -77,6 +77,7 @@ input {
   gap: 12px;
   flex-wrap: wrap;
 }
+.room-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .legend { margin: 14px 0; justify-content: flex-start; }
 .legend i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; vertical-align: -2px; margin-right: 5px; }
 .legend .mine { background: var(--mine); }
@@ -84,7 +85,7 @@ input {
 .legend .everyone { background: var(--everyone); }
 .calendar {
   display: grid;
-  grid-template-columns: repeat(7, minmax(120px, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 8px;
 }
 .weekday {
@@ -128,6 +129,14 @@ dialog {
 dialog::backdrop { background: rgba(15, 23, 42, .35); }
 .dialog-card { padding: 20px; }
 .dialog-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
+.day-summary {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px;
+  background: #f8fafc;
+  margin: 12px 0;
+}
+.day-summary strong { color: #c2410c; }
 
 .my-groups-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
 .my-groups-header h3 { margin: 0; font-size: 16px; }
@@ -154,6 +163,7 @@ dialog::backdrop { background: rgba(15, 23, 42, .35); }
   max-height: 58vh;
   overflow: auto;
   padding-right: 4px;
+  touch-action: none;
 }
 .time-label { color: var(--muted); font-size: 13px; padding-top: 8px; }
 .slot {
@@ -161,22 +171,37 @@ dialog::backdrop { background: rgba(15, 23, 42, .35); }
   border-radius: 8px;
   padding: 8px;
   background: #f8fafc;
-  cursor: pointer;
+  cursor: default;
   user-select: none;
 }
+.slot.editable { cursor: pointer; }
 .slot.selected { background: #dcfce7; border-color: #22c55e; font-weight: 800; }
 .slot.everyone { background: var(--everyone-soft); border-color: var(--everyone); }
+.slot.selected.everyone { background: linear-gradient(90deg, #dcfce7, var(--everyone-soft)); }
 .slot .slot-main { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.slot .slot-count { color: var(--muted); font-size: 12px; font-weight: 700; }
+.slot .slot-count { color: var(--muted); font-size: 12px; font-weight: 700; text-align: right; }
 .slot.everyone .slot-count { color: #c2410c; }
 menu { display: flex; justify-content: flex-end; gap: 10px; padding: 0; margin: 18px 0 0; }
 @media (max-width: 760px) {
   .topbar, .row { flex-direction: column; align-items: stretch; }
+  .auth-box, .room-actions { justify-content: stretch; }
+  .auth-box button, .room-actions button { flex: 1; }
   .group-card { align-items: stretch; flex-direction: column; }
-  .calendar { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
-  .weekday { display: none; }
+  .layout { padding: 10px; }
+  .panel { padding: 12px; border-radius: 14px; }
+  .calendar { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .weekday { display: block; font-size: 11px; }
+  .day { min-height: 72px; border-radius: 9px; padding: 4px; }
+  .day-number { font-size: 12px; margin-bottom: 4px; }
+  .mini-slots { grid-template-columns: repeat(4, 1fr); gap: 1px; }
+  .mini-slot { height: 7px; }
+  .member-count { font-size: 10px; line-height: 1.25; }
+  .controls button { padding: 8px 10px; }
+  .slot-editor { grid-template-columns: 58px 1fr; }
+  .time-label { font-size: 12px; }
+  .slot { padding: 9px 8px; }
+  .slot .slot-main { align-items: flex-start; flex-direction: column; gap: 3px; }
 }
-
   </style>
 </head>
 <body>
@@ -219,7 +244,11 @@ menu { display: flex; justify-content: flex-end; gap: 10px; padding: 0; margin: 
           <h2 id="roomTitle">그룹</h2>
           <p>그룹 코드: <code id="roomCode"></code></p>
         </div>
-        <button id="copyCodeBtn" class="ghost">코드 복사</button>
+        <div class="room-actions">
+          <button id="copyCodeBtn" class="ghost">코드 복사</button>
+          <button id="leaveGroupBtn" class="ghost">그룹 탈퇴</button>
+          <button id="deleteGroupBtn" class="danger hidden">일정 삭제</button>
+        </div>
       </div>
 
       <div class="controls">
@@ -241,16 +270,18 @@ menu { display: flex; justify-content: flex-end; gap: 10px; padding: 0; margin: 
 
   <dialog id="dayDialog">
     <form method="dialog" class="dialog-card">
-      <h3 id="dialogDateTitle">날짜 수정</h3>
-      <p class="hint">드래그하거나 클릭해서 오전 8시부터 자정까지 가능한 시간을 체크하세요.</p>
+      <h3 id="dialogDateTitle">날짜 보기</h3>
+      <p id="dialogHint" class="hint">기본 화면에서는 그룹원들이 겹치는 시간을 확인할 수 있어요. 수정하기를 누르면 내 가능 시간을 바꿀 수 있어요.</p>
+      <div id="daySummary" class="day-summary"></div>
       <div class="dialog-actions">
-        <button id="applyWeekdayBtn" type="button">이 요일을 이번 달 매주 적용</button>
-        <button id="clearDayBtn" type="button" class="ghost">이 날짜 비우기</button>
+        <button id="editDayBtn" type="button">수정하기</button>
+        <button id="applyWeekdayBtn" type="button" class="hidden">이 요일을 이번 달 매주 적용</button>
+        <button id="clearDayBtn" type="button" class="ghost hidden">이 날짜 비우기</button>
       </div>
       <div id="slotEditor" class="slot-editor"></div>
       <menu>
         <button value="cancel" class="ghost">닫기</button>
-        <button id="dialogSaveBtn" value="default">저장</button>
+        <button id="dialogSaveBtn" value="default" class="hidden">저장</button>
       </menu>
     </form>
   </dialog>
@@ -272,8 +303,11 @@ import {
   getDocs,
   setDoc,
   updateDoc,
+  deleteDoc,
+  deleteField,
   onSnapshot,
-  serverTimestamp
+  serverTimestamp,
+  writeBatch
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -305,6 +339,7 @@ let unsubGroup = null;
 let unsubAvailability = null;
 let viewDate = new Date();
 let editingDateKey = null;
+let editMode = false;
 let isDragging = false;
 let dragMode = true;
 
@@ -321,11 +356,12 @@ onAuthStateChanged(auth, (user) => {
   setButtonsEnabled(!!user);
   if (!user) {
     $("myGroupsList").innerHTML = `<p class="empty-list">로그인 후 확인하기를 누르면 내가 참여한 모든 그룹 코드와 일정을 볼 수 있어요.</p>`;
+    closeCurrentGroup();
   }
 });
 
 function setButtonsEnabled(enabled) {
-  ["createGroupBtn", "joinGroupBtn", "saveBtn", "loadMyGroupsBtn"].forEach(id => $(id).disabled = !enabled);
+  ["createGroupBtn", "joinGroupBtn", "saveBtn", "loadMyGroupsBtn", "leaveGroupBtn"].forEach(id => $(id).disabled = !enabled);
 }
 
 $("createGroupBtn").onclick = async () => {
@@ -394,7 +430,7 @@ async function loadMyGroups() {
     const memberCount = Object.keys(group.members || {}).length;
     const card = el("div", "group-card");
     const info = document.createElement("div");
-    info.innerHTML = `<strong>${escapeHtml(group.name || "이름 없는 일정")}</strong><small>코드 ${group.id} · 참여자 ${memberCount}명</small>`;
+    info.innerHTML = `<strong>${escapeHtml(group.name || "이름 없는 일정")}</strong><small>코드 ${group.id} · 참여자 ${memberCount}명${group.ownerUid === currentUser.uid ? " · 내가 만든 일정" : ""}</small>`;
     const openBtn = document.createElement("button");
     openBtn.type = "button";
     openBtn.textContent = "열기";
@@ -409,6 +445,9 @@ $("copyCodeBtn").onclick = async () => {
   alert("그룹 코드가 복사됐어요.");
 };
 
+$("leaveGroupBtn").onclick = leaveCurrentGroup;
+$("deleteGroupBtn").onclick = deleteCurrentGroup;
+
 $("prevMonthBtn").onclick = () => {
   viewDate = new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1);
   renderCalendar();
@@ -420,13 +459,21 @@ $("nextMonthBtn").onclick = () => {
 };
 
 $("saveBtn").onclick = saveMyAvailability;
-$("dialogSaveBtn").onclick = () => {
+$("dialogSaveBtn").onclick = async () => {
   saveDialogSlots();
-  saveMyAvailability();
+  await saveMyAvailability(false);
+  $("dayDialog").close();
+};
+$("editDayBtn").onclick = () => {
+  editMode = true;
+  renderDialogMode();
+  renderSlotEditor();
 };
 $("clearDayBtn").onclick = () => {
   currentAvailability[editingDateKey] = [];
+  renderDialogMode();
   renderSlotEditor();
+  renderCalendar();
 };
 $("applyWeekdayBtn").onclick = () => {
   const pattern = [...(currentAvailability[editingDateKey] || [])];
@@ -442,13 +489,24 @@ $("applyWeekdayBtn").onclick = () => {
     }
   }
   renderCalendar();
-  alert(`이번 달 모든 ${weekdays[targetDay]}요일에 적용했어요.`);
+  alert(`이번 달 모든 ${weekdays[targetDay]}요일에 적용했어요. 저장 버튼을 눌러야 최종 반영돼요.`);
 };
 
-document.addEventListener("mouseup", () => isDragging = false);
+document.addEventListener("pointerup", () => isDragging = false);
+document.addEventListener("pointercancel", () => isDragging = false);
 
 function requireLogin() {
   if (!currentUser) throw new Error("로그인이 필요합니다.");
+}
+
+function closeCurrentGroup() {
+  if (unsubGroup) unsubGroup();
+  if (unsubAvailability) unsubAvailability();
+  currentGroupId = null;
+  currentGroup = null;
+  currentAvailability = {};
+  availabilityByUser = {};
+  $("roomPanel").classList.add("hidden");
 }
 
 function openGroup(groupId) {
@@ -465,12 +523,27 @@ function openGroup(groupId) {
       currentAvailability = availabilityByUser[currentUser.uid].days || {};
     }
     renderCalendar();
+    if ($("dayDialog").open && editingDateKey) {
+      renderDialogMode();
+      renderSlotEditor();
+    }
   });
   unsubGroup = onSnapshot(doc(db, "groups", groupId), (snap) => {
-    if (!snap.exists()) return;
+    if (!snap.exists()) {
+      alert("이 일정은 삭제되었거나 더 이상 접근할 수 없어요.");
+      closeCurrentGroup();
+      loadMyGroups().catch(() => {});
+      return;
+    }
     currentGroup = snap.data();
+    if (currentUser && currentGroup.members && !currentGroup.members[currentUser.uid]) {
+      closeCurrentGroup();
+      loadMyGroups().catch(() => {});
+      return;
+    }
     $("roomTitle").textContent = currentGroup.name;
     $("roomCode").textContent = groupId;
+    $("deleteGroupBtn").classList.toggle("hidden", currentGroup.ownerUid !== currentUser?.uid);
     loadMyAvailability();
     renderCalendar();
   });
@@ -484,7 +557,7 @@ async function loadMyAvailability() {
   renderCalendar();
 }
 
-async function saveMyAvailability() {
+async function saveMyAvailability(showAlert = true) {
   requireLogin();
   if (!currentGroupId) return alert("먼저 그룹에 들어가세요.");
   await setDoc(doc(db, "groups", currentGroupId, "availability", currentUser.uid), {
@@ -493,7 +566,42 @@ async function saveMyAvailability() {
     days: currentAvailability,
     updatedAt: serverTimestamp()
   }, { merge: true });
-  alert("저장됐어요.");
+  if (showAlert) alert("저장됐어요.");
+}
+
+async function leaveCurrentGroup() {
+  requireLogin();
+  if (!currentGroupId || !currentGroup) return;
+  if (currentGroup.ownerUid === currentUser.uid) {
+    alert("만든 사람은 바로 탈퇴할 수 없어요. 일정을 삭제하거나, 소유자 이전 기능을 추가해야 해요.");
+    return;
+  }
+  const ok = confirm(`'${currentGroup.name || currentGroupId}' 그룹에서 탈퇴할까요? 내 가능 시간도 함께 삭제돼요.`);
+  if (!ok) return;
+  await updateDoc(doc(db, "groups", currentGroupId), {
+    [`members.${currentUser.uid}`]: deleteField()
+  });
+  await deleteDoc(doc(db, "groups", currentGroupId, "availability", currentUser.uid)).catch(() => {});
+  alert("그룹에서 탈퇴했어요.");
+  closeCurrentGroup();
+  await loadMyGroups();
+}
+
+async function deleteCurrentGroup() {
+  requireLogin();
+  if (!currentGroupId || !currentGroup) return;
+  if (currentGroup.ownerUid !== currentUser.uid) return alert("일정을 만든 사람만 삭제할 수 있어요.");
+  const ok = confirm(`'${currentGroup.name || currentGroupId}' 일정을 완전히 삭제할까요? 이 작업은 되돌릴 수 없어요.`);
+  if (!ok) return;
+
+  const availabilitySnap = await getDocs(collection(db, "groups", currentGroupId, "availability"));
+  const batch = writeBatch(db);
+  availabilitySnap.forEach((docSnap) => batch.delete(docSnap.ref));
+  batch.delete(doc(db, "groups", currentGroupId));
+  await batch.commit();
+  alert("일정을 삭제했어요.");
+  closeCurrentGroup();
+  await loadMyGroups();
 }
 
 function renderCalendar() {
@@ -515,7 +623,7 @@ function renderCalendar() {
     const key = toDateKey(date);
     const dayEl = el("div", "day");
     if (key === toDateKey(new Date())) dayEl.classList.add("today");
-    dayEl.onclick = () => openDayEditor(key);
+    dayEl.onclick = () => openDayDialog(key, false);
     dayEl.append(el("div", "day-number", `${d} (${weekdays[date.getDay()]})`));
 
     const mini = el("div", "mini-slots");
@@ -554,24 +662,89 @@ function getTotalMembers() {
   return memberIds.size;
 }
 
+function getAvailabilityForUser(uid) {
+  if (currentUser && uid === currentUser.uid) return { days: currentAvailability };
+  return availabilityByUser[uid] || { days: {} };
+}
+
 function countAvailableMembers(dateKey, slotIndex) {
-  return Object.values(availabilityByUser).filter((data) => {
-    const slots = data.days?.[dateKey] || [];
-    return slots.includes(slotIndex);
-  }).length;
+  const ids = new Set([
+    ...Object.keys(currentGroup?.members || {}),
+    ...Object.keys(availabilityByUser || {})
+  ]);
+  let count = 0;
+  ids.forEach((uid) => {
+    const slots = getAvailabilityForUser(uid).days?.[dateKey] || [];
+    if (slots.includes(slotIndex)) count++;
+  });
+  return count;
 }
 
 function countDayMembers(dateKey) {
-  return Object.values(availabilityByUser).filter((data) => {
-    return (data.days?.[dateKey] || []).length > 0;
-  }).length;
+  const ids = new Set([
+    ...Object.keys(currentGroup?.members || {}),
+    ...Object.keys(availabilityByUser || {})
+  ]);
+  let count = 0;
+  ids.forEach((uid) => {
+    if ((getAvailabilityForUser(uid).days?.[dateKey] || []).length > 0) count++;
+  });
+  return count;
 }
 
-function openDayEditor(dateKey) {
+function getDayOverlapSummary(dateKey) {
+  const total = getTotalMembers();
+  let everyoneSlots = 0;
+  let bestCount = 0;
+  const bestRanges = [];
+
+  for (let i = 0; i < SLOT_COUNT; i++) {
+    const count = countAvailableMembers(dateKey, i);
+    if (total > 0 && count === total) everyoneSlots++;
+    if (count > bestCount) {
+      bestCount = count;
+      bestRanges.length = 0;
+      bestRanges.push(i);
+    } else if (count === bestCount && count > 0) {
+      bestRanges.push(i);
+    }
+  }
+
+  return { total, everyoneSlots, bestCount, bestRanges };
+}
+
+function openDayDialog(dateKey, shouldEdit = false) {
   editingDateKey = dateKey;
-  $("dialogDateTitle").textContent = `${dateKey} 일정 수정`;
+  editMode = shouldEdit;
+  renderDialogMode();
   renderSlotEditor();
   $("dayDialog").showModal();
+}
+
+function renderDialogMode() {
+  const date = parseDateKey(editingDateKey);
+  const summary = getDayOverlapSummary(editingDateKey);
+  $("dialogDateTitle").textContent = `${editingDateKey} (${weekdays[date.getDay()]})`;
+  $("dialogHint").textContent = editMode
+    ? "드래그하거나 클릭해서 오전 8시부터 자정까지 내 가능한 시간을 체크하세요."
+    : "기본 화면에서는 수정되지 않아요. 그룹원들이 그날 겹치는 시간을 먼저 확인하세요.";
+  $("editDayBtn").classList.toggle("hidden", editMode);
+  $("applyWeekdayBtn").classList.toggle("hidden", !editMode);
+  $("clearDayBtn").classList.toggle("hidden", !editMode);
+  $("dialogSaveBtn").classList.toggle("hidden", !editMode);
+
+  let summaryText = "";
+  if (summary.total === 0) {
+    summaryText = "아직 참여자가 없어요.";
+  } else if (summary.everyoneSlots > 0) {
+    summaryText = `<strong>모두 가능한 시간 ${summary.everyoneSlots}칸</strong>이 있어요. 아래에서 주황색으로 표시돼요.`;
+  } else if (summary.bestCount > 0) {
+    const preview = summary.bestRanges.slice(0, 3).map(slotRangeText).join(", ");
+    summaryText = `모두 가능한 시간은 아직 없고, 가장 많이 겹치는 시간은 <strong>${summary.bestCount}/${summary.total}명 가능</strong>이에요. 예: ${preview}`;
+  } else {
+    summaryText = "아직 이 날짜에 가능한 시간을 입력한 사람이 없어요.";
+  }
+  $("daySummary").innerHTML = summaryText;
 }
 
 function renderSlotEditor() {
@@ -585,33 +758,62 @@ function renderSlotEditor() {
     const everyone = total > 0 && count === total;
     editor.append(el("div", "time-label", label));
     const slot = el("div", "slot");
-    slot.innerHTML = `<div class="slot-main"><span>${selected.has(i) ? "가능" : "불가능"}</span><span class="slot-count">${everyone ? "모두 가능" : `${count}/${total}명 가능`}</span></div>`;
     slot.dataset.index = i;
+    slot.classList.toggle("editable", editMode);
     slot.classList.toggle("selected", selected.has(i));
     slot.classList.toggle("everyone", everyone);
-    slot.onmousedown = (e) => {
-      e.preventDefault();
-      isDragging = true;
-      dragMode = !slot.classList.contains("selected");
-      setSlot(i, dragMode);
-    };
-    slot.onmouseenter = () => {
-      if (isDragging) setSlot(i, dragMode);
-    };
-    slot.onclick = () => setSlot(i, !slot.classList.contains("selected"));
+    slot.innerHTML = slotInnerHtml(i, selected.has(i), count, total, everyone);
+
+    if (editMode) {
+      slot.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        isDragging = true;
+        dragMode = !slot.classList.contains("selected");
+        setSlot(i, dragMode, slot);
+      });
+      slot.addEventListener("pointerenter", () => {
+        if (isDragging) setSlot(i, dragMode, slot);
+      });
+      slot.addEventListener("pointerover", () => {
+        if (isDragging) setSlot(i, dragMode, slot);
+      });
+    }
     editor.append(slot);
   }
 }
 
-function setSlot(index, selected) {
+function slotInnerHtml(index, selected, count, total, everyone) {
+  const label = selected ? "내 일정: 가능" : "내 일정: 불가능";
+  const countText = everyone ? "모두 가능" : `${count}/${total}명 가능`;
+  return `<div class="slot-main"><span>${label}</span><span class="slot-count">${slotRangeText(index)} · ${countText}</span></div>`;
+}
+
+function setSlot(index, selected, slotEl = null) {
   const set = new Set(currentAvailability[editingDateKey] || []);
   selected ? set.add(index) : set.delete(index);
   currentAvailability[editingDateKey] = [...set].sort((a, b) => a - b);
-  renderSlotEditor();
+
+  const target = slotEl || document.querySelector(`.slot[data-index="${index}"]`);
+  if (target) {
+    const total = getTotalMembers();
+    const count = countAvailableMembers(editingDateKey, index);
+    const everyone = total > 0 && count === total;
+    target.classList.toggle("selected", selected);
+    target.classList.toggle("everyone", everyone);
+    target.innerHTML = slotInnerHtml(index, selected, count, total, everyone);
+  }
+  renderDialogMode();
+  renderCalendar();
 }
 
 function saveDialogSlots() {
   renderCalendar();
+}
+
+function slotRangeText(index) {
+  const start = START_HOUR * 60 + index * SLOT_MINUTES;
+  const end = start + SLOT_MINUTES;
+  return `${minutesToText(start)}-${minutesToText(end)}`;
 }
 
 function minutesToText(total) {
@@ -648,7 +850,6 @@ function el(tag, className, text = "") {
   node.textContent = text;
   return node;
 }
-
   </script>
 </body>
 </html>
