@@ -163,7 +163,6 @@ dialog::backdrop { background: rgba(15, 23, 42, .35); }
   max-height: 58vh;
   overflow: auto;
   padding-right: 4px;
-  touch-action: none;
 }
 .time-label { color: var(--muted); font-size: 13px; padding-top: 8px; }
 .slot {
@@ -340,8 +339,6 @@ let unsubAvailability = null;
 let viewDate = new Date();
 let editingDateKey = null;
 let editMode = false;
-let isDragging = false;
-let dragMode = true;
 
 const $ = (id) => document.getElementById(id);
 
@@ -492,8 +489,6 @@ $("applyWeekdayBtn").onclick = () => {
   alert(`이번 달 모든 ${weekdays[targetDay]}요일에 적용했어요. 저장 버튼을 눌러야 최종 반영돼요.`);
 };
 
-document.addEventListener("pointerup", () => isDragging = false);
-document.addEventListener("pointercancel", () => isDragging = false);
 
 function requireLogin() {
   if (!currentUser) throw new Error("로그인이 필요합니다.");
@@ -590,18 +585,32 @@ async function leaveCurrentGroup() {
 async function deleteCurrentGroup() {
   requireLogin();
   if (!currentGroupId || !currentGroup) return;
-  if (currentGroup.ownerUid !== currentUser.uid) return alert("일정을 만든 사람만 삭제할 수 있어요.");
-  const ok = confirm(`'${currentGroup.name || currentGroupId}' 일정을 완전히 삭제할까요? 이 작업은 되돌릴 수 없어요.`);
+  if (currentGroup.ownerUid !== currentUser.uid) {
+    return alert("일정을 만든 사람만 삭제할 수 있어요. 예전에 만든 그룹이라 ownerUid가 없는 경우에는 새 그룹을 만들거나 규칙/데이터를 한 번 정리해야 해요.");
+  }
+
+  const groupName = currentGroup.name || currentGroupId;
+  const ok = confirm(`'${groupName}' 일정을 완전히 삭제할까요? 이 작업은 되돌릴 수 없어요.`);
   if (!ok) return;
 
-  const availabilitySnap = await getDocs(collection(db, "groups", currentGroupId, "availability"));
-  const batch = writeBatch(db);
-  availabilitySnap.forEach((docSnap) => batch.delete(docSnap.ref));
-  batch.delete(doc(db, "groups", currentGroupId));
-  await batch.commit();
-  alert("일정을 삭제했어요.");
-  closeCurrentGroup();
-  await loadMyGroups();
+  try {
+    const groupRef = doc(db, "groups", currentGroupId);
+    const availabilitySnap = await getDocs(collection(db, "groups", currentGroupId, "availability"));
+    const memberDocsSnap = await getDocs(collection(db, "groups", currentGroupId, "members")).catch(() => null);
+
+    const batch = writeBatch(db);
+    availabilitySnap.forEach((docSnap) => batch.delete(docSnap.ref));
+    if (memberDocsSnap) memberDocsSnap.forEach((docSnap) => batch.delete(docSnap.ref));
+    batch.delete(groupRef);
+    await batch.commit();
+
+    alert("일정을 삭제했어요.");
+    closeCurrentGroup();
+    await loadMyGroups();
+  } catch (error) {
+    console.error(error);
+    alert("일정 삭제에 실패했어요. Firestore Rules가 최신 버전인지, 이 그룹이 현재 계정으로 만든 그룹인지 확인해 주세요.");
+  }
 }
 
 function renderCalendar() {
@@ -765,17 +774,8 @@ function renderSlotEditor() {
     slot.innerHTML = slotInnerHtml(i, selected.has(i), count, total, everyone);
 
     if (editMode) {
-      slot.addEventListener("pointerdown", (e) => {
-        e.preventDefault();
-        isDragging = true;
-        dragMode = !slot.classList.contains("selected");
-        setSlot(i, dragMode, slot);
-      });
-      slot.addEventListener("pointerenter", () => {
-        if (isDragging) setSlot(i, dragMode, slot);
-      });
-      slot.addEventListener("pointerover", () => {
-        if (isDragging) setSlot(i, dragMode, slot);
+      slot.addEventListener("click", () => {
+        setSlot(i, !slot.classList.contains("selected"), slot);
       });
     }
     editor.append(slot);
