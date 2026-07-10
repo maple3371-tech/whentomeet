@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Group Scheduler</title>
+  <style>
+:root {
+  --bg: #f7f7fb;
+  --card: #ffffff;
+  --text: #1e1e2f;
+  --muted: #6d7280;
+  --line: #e5e7eb;
+  --accent: #2563eb;
+  --accent-soft: #dbeafe;
+  --mine: #22c55e;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+button, input { font: inherit; }
+button {
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: white;
+  padding: 10px 14px;
+  cursor: pointer;
+  font-weight: 700;
+}
+button.ghost {
+  background: #eef2ff;
+  color: #1e3a8a;
+}
+button:disabled { opacity: .45; cursor: not-allowed; }
+input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.hidden { display: none !important; }
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  align-items: center;
+  padding: 24px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+.topbar h1 { margin: 0; }
+.topbar p, .hint { color: var(--muted); margin: 6px 0 0; }
+.auth-box { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.layout { max-width: 1180px; margin: 0 auto; padding: 20px; }
+.panel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 18px;
+  margin-bottom: 18px;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, .05);
+}
+.row { display: flex; gap: 10px; margin: 10px 0; }
+.row button { min-width: 130px; }
+.room-header, .controls, .legend {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.legend { margin: 14px 0; justify-content: flex-start; }
+.legend i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; vertical-align: -2px; margin-right: 5px; }
+.legend .mine { background: var(--mine); }
+.legend .heat { background: var(--accent); opacity: .65; }
+.calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(120px, 1fr));
+  gap: 8px;
+}
+.weekday {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+}
+.day {
+  min-height: 110px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  padding: 8px;
+  cursor: pointer;
+  overflow: hidden;
+}
+.day.blank { background: transparent; border: 0; cursor: default; }
+.day.today { outline: 2px solid var(--accent); }
+.day-number { font-weight: 800; margin-bottom: 6px; }
+.mini-slots {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+}
+.mini-slot {
+  height: 10px;
+  border-radius: 2px;
+  background: #f1f5f9;
+}
+.mini-slot.mine { box-shadow: inset 0 0 0 2px var(--mine); }
+.member-count { color: var(--muted); font-size: 12px; margin-top: 6px; }
+dialog {
+  width: min(760px, calc(100vw - 24px));
+  border: 0;
+  border-radius: 18px;
+  padding: 0;
+}
+dialog::backdrop { background: rgba(15, 23, 42, .35); }
+.dialog-card { padding: 20px; }
+.dialog-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
+.slot-editor {
+  display: grid;
+  grid-template-columns: 78px 1fr;
+  gap: 6px;
+  max-height: 58vh;
+  overflow: auto;
+  padding-right: 4px;
+}
+.time-label { color: var(--muted); font-size: 13px; padding-top: 8px; }
+.slot {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  background: #f8fafc;
+  cursor: pointer;
+  user-select: none;
+}
+.slot.selected { background: #dcfce7; border-color: #22c55e; font-weight: 800; }
+menu { display: flex; justify-content: flex-end; gap: 10px; padding: 0; margin: 18px 0 0; }
+@media (max-width: 760px) {
+  .topbar, .row { flex-direction: column; align-items: stretch; }
+  .calendar { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
+  .weekday { display: none; }
+}
+
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Group Scheduler</h1>
+    </div>
+    <div class="auth-box">
+      <span id="userText">로그인이 필요합니다</span>
+      <button id="loginBtn">Google 로그인</button>
+      <button id="logoutBtn" class="ghost hidden">로그아웃</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel">
+      <h2>1. 그룹 만들기 / 들어가기</h2>
+      <div class="row">
+        <input id="groupNameInput" placeholder="새 그룹 이름 예: 졸프 회의" />
+        <button id="createGroupBtn">그룹 만들기</button>
+      </div>
+      <div class="row">
+        <input id="groupIdInput" placeholder="초대받은 그룹 코드" />
+        <button id="joinGroupBtn">그룹 들어가기</button>
+      </div>
+      <p class="hint">그룹 코드를 아는 로그인 사용자만 들어올 수 있게 설계했습니다.</p>
+    </section>
+
+    <section id="roomPanel" class="panel hidden">
+      <div class="room-header">
+        <div>
+          <h2 id="roomTitle">그룹</h2>
+          <p>그룹 코드: <code id="roomCode"></code></p>
+        </div>
+        <button id="copyCodeBtn" class="ghost">코드 복사</button>
+      </div>
+
+      <div class="controls">
+        <button id="prevMonthBtn">‹ 이전 달</button>
+        <strong id="monthLabel"></strong>
+        <button id="nextMonthBtn">다음 달 ›</button>
+      </div>
+
+      <div class="legend">
+        <span><i class="mine"></i> 내가 가능</span>
+        <span><i class="heat"></i> 가능 인원 많음</span>
+        <button id="saveBtn">내 일정 저장</button>
+      </div>
+
+      <div id="calendar" class="calendar"></div>
+    </section>
+  </main>
+
+  <dialog id="dayDialog">
+    <form method="dialog" class="dialog-card">
+      <h3 id="dialogDateTitle">날짜 수정</h3>
+      <p class="hint">드래그하거나 클릭해서 오전 8시부터 자정까지 가능한 시간을 체크하세요.</p>
+      <div class="dialog-actions">
+        <button id="applyWeekdayBtn" type="button">이 요일을 이번 달 매주 적용</button>
+        <button id="clearDayBtn" type="button" class="ghost">이 날짜 비우기</button>
+      </div>
+      <div id="slotEditor" class="slot-editor"></div>
+      <menu>
+        <button value="cancel" class="ghost">닫기</button>
+        <button id="dialogSaveBtn" value="default">저장</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {
+  getFirestore,
+  doc,
+  collection,
+  getDoc,
+  setDoc,
+  updateDoc,
+  onSnapshot,
+  serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAqeTS1JeDRojYBJMGbrj66OiAymOnJRuE",
+  authDomain: "when2meet-58191.firebaseapp.com",
+  projectId: "when2meet-58191",
+  storageBucket: "when2meet-58191.firebasestorage.app",
+  messagingSenderId: "322848370658",
+  appId: "1:322848370658:web:b6be491503f240a22dd3bb"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const provider = new GoogleAuthProvider();
+
+const START_HOUR = 8;
+const END_HOUR = 24;
+const SLOT_MINUTES = 30;
+const SLOT_COUNT = ((END_HOUR - START_HOUR) * 60) / SLOT_MINUTES;
+const weekdays = ["일", "월", "화", "수", "목", "금", "토"];
+
+let currentUser = null;
+let currentGroupId = null;
+let currentGroup = null;
+let currentAvailability = {};
+let availabilityByUser = {};
+let unsubGroup = null;
+let unsubAvailability = null;
+let viewDate = new Date();
+let editingDateKey = null;
+let isDragging = false;
+let dragMode = true;
+
+const $ = (id) => document.getElementById(id);
+
+$("loginBtn").onclick = () => signInWithPopup(auth, provider);
+$("logoutBtn").onclick = () => signOut(auth);
+
+onAuthStateChanged(auth, (user) => {
+  currentUser = user;
+  $("userText").textContent = user ? `${user.displayName} 로그인 중` : "로그인이 필요합니다";
+  $("loginBtn").classList.toggle("hidden", !!user);
+  $("logoutBtn").classList.toggle("hidden", !user);
+  setButtonsEnabled(!!user);
+});
+
+function setButtonsEnabled(enabled) {
+  ["createGroupBtn", "joinGroupBtn", "saveBtn"].forEach(id => $(id).disabled = !enabled);
+}
+
+$("createGroupBtn").onclick = async () => {
+  requireLogin();
+  const name = $("groupNameInput").value.trim() || "새 일정 그룹";
+  const groupId = crypto.randomUUID().slice(0, 8).toUpperCase();
+  await setDoc(doc(db, "groups", groupId), {
+    name,
+    ownerUid: currentUser.uid,
+    members: {
+      [currentUser.uid]: {
+        name: currentUser.displayName || "이름 없음",
+        email: currentUser.email || "",
+        joinedAt: Date.now()
+      }
+    },
+    createdAt: serverTimestamp()
+  });
+  openGroup(groupId);
+};
+
+$("joinGroupBtn").onclick = async () => {
+  requireLogin();
+  const groupId = $("groupIdInput").value.trim().toUpperCase();
+  if (!groupId) return alert("그룹 코드를 입력하세요.");
+  const ref = doc(db, "groups", groupId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return alert("그룹을 찾을 수 없습니다.");
+  await updateDoc(ref, {
+    [`members.${currentUser.uid}`]: {
+      name: currentUser.displayName || "이름 없음",
+      email: currentUser.email || "",
+      joinedAt: Date.now()
+    }
+  });
+  openGroup(groupId);
+};
+
+$("copyCodeBtn").onclick = async () => {
+  await navigator.clipboard.writeText(currentGroupId);
+  alert("그룹 코드가 복사됐어요.");
+};
+
+$("prevMonthBtn").onclick = () => {
+  viewDate = new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1);
+  renderCalendar();
+};
+
+$("nextMonthBtn").onclick = () => {
+  viewDate = new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 1);
+  renderCalendar();
+};
+
+$("saveBtn").onclick = saveMyAvailability;
+$("dialogSaveBtn").onclick = () => {
+  saveDialogSlots();
+  saveMyAvailability();
+};
+$("clearDayBtn").onclick = () => {
+  currentAvailability[editingDateKey] = [];
+  renderSlotEditor();
+};
+$("applyWeekdayBtn").onclick = () => {
+  const pattern = [...(currentAvailability[editingDateKey] || [])];
+  const base = parseDateKey(editingDateKey);
+  const y = base.getFullYear();
+  const m = base.getMonth();
+  const targetDay = base.getDay();
+  const last = new Date(y, m + 1, 0).getDate();
+  for (let d = 1; d <= last; d++) {
+    const date = new Date(y, m, d);
+    if (date.getDay() === targetDay) {
+      currentAvailability[toDateKey(date)] = [...pattern];
+    }
+  }
+  renderCalendar();
+  alert(`이번 달 모든 ${weekdays[targetDay]}요일에 적용했어요.`);
+};
+
+document.addEventListener("mouseup", () => isDragging = false);
+
+function requireLogin() {
+  if (!currentUser) throw new Error("로그인이 필요합니다.");
+}
+
+function openGroup(groupId) {
+  currentGroupId = groupId;
+  $("roomPanel").classList.remove("hidden");
+  if (unsubGroup) unsubGroup();
+  if (unsubAvailability) unsubAvailability();
+  unsubAvailability = onSnapshot(collection(db, "groups", groupId, "availability"), (snap) => {
+    availabilityByUser = {};
+    snap.forEach((docSnap) => {
+      availabilityByUser[docSnap.id] = docSnap.data();
+    });
+    if (currentUser && availabilityByUser[currentUser.uid]) {
+      currentAvailability = availabilityByUser[currentUser.uid].days || {};
+    }
+    renderCalendar();
+  });
+  unsubGroup = onSnapshot(doc(db, "groups", groupId), (snap) => {
+    if (!snap.exists()) return;
+    currentGroup = snap.data();
+    $("roomTitle").textContent = currentGroup.name;
+    $("roomCode").textContent = groupId;
+    loadMyAvailability();
+    renderCalendar();
+  });
+}
+
+async function loadMyAvailability() {
+  if (!currentUser || !currentGroupId) return;
+  const ref = doc(db, "groups", currentGroupId, "availability", currentUser.uid);
+  const snap = await getDoc(ref);
+  currentAvailability = snap.exists() ? (snap.data().days || {}) : {};
+  renderCalendar();
+}
+
+async function saveMyAvailability() {
+  requireLogin();
+  if (!currentGroupId) return alert("먼저 그룹에 들어가세요.");
+  await setDoc(doc(db, "groups", currentGroupId, "availability", currentUser.uid), {
+    uid: currentUser.uid,
+    name: currentUser.displayName || "이름 없음",
+    days: currentAvailability,
+    updatedAt: serverTimestamp()
+  }, { merge: true });
+  alert("저장됐어요.");
+}
+
+function renderCalendar() {
+  if (!currentGroup) return;
+  const y = viewDate.getFullYear();
+  const m = viewDate.getMonth();
+  $("monthLabel").textContent = `${y}년 ${m + 1}월`;
+  const cal = $("calendar");
+  cal.innerHTML = "";
+  weekdays.forEach(w => cal.append(el("div", "weekday", w)));
+
+  const firstDay = new Date(y, m, 1).getDay();
+  const lastDate = new Date(y, m + 1, 0).getDate();
+  for (let i = 0; i < firstDay; i++) cal.append(el("div", "day blank"));
+
+  for (let d = 1; d <= lastDate; d++) {
+    const date = new Date(y, m, d);
+    const key = toDateKey(date);
+    const dayEl = el("div", "day");
+    if (key === toDateKey(new Date())) dayEl.classList.add("today");
+    dayEl.onclick = () => openDayEditor(key);
+    dayEl.append(el("div", "day-number", `${d} (${weekdays[date.getDay()]})`));
+
+    const mini = el("div", "mini-slots");
+    const mySlots = currentAvailability[key] || [];
+    for (let s = 0; s < SLOT_COUNT; s += 2) {
+      const cell = el("div", "mini-slot");
+      const count = countAvailableMembers(key, s) + countAvailableMembers(key, s + 1);
+      cell.style.opacity = Math.min(1, 0.15 + count * 0.18);
+      if (count > 0) cell.style.background = "var(--accent)";
+      if (mySlots.includes(s) || mySlots.includes(s + 1)) cell.classList.add("mine");
+      mini.append(cell);
+    }
+    dayEl.append(mini);
+    dayEl.append(el("div", "member-count", `가능 표시: ${countDayMembers(key)}명`));
+    cal.append(dayEl);
+  }
+}
+
+function countAvailableMembers(dateKey, slotIndex) {
+  return Object.values(availabilityByUser).filter((data) => {
+    const slots = data.days?.[dateKey] || [];
+    return slots.includes(slotIndex);
+  }).length;
+}
+
+function countDayMembers(dateKey) {
+  return Object.values(availabilityByUser).filter((data) => {
+    return (data.days?.[dateKey] || []).length > 0;
+  }).length;
+}
+
+function openDayEditor(dateKey) {
+  editingDateKey = dateKey;
+  $("dialogDateTitle").textContent = `${dateKey} 일정 수정`;
+  renderSlotEditor();
+  $("dayDialog").showModal();
+}
+
+function renderSlotEditor() {
+  const editor = $("slotEditor");
+  editor.innerHTML = "";
+  const selected = new Set(currentAvailability[editingDateKey] || []);
+  for (let i = 0; i < SLOT_COUNT; i++) {
+    const label = minutesToText(START_HOUR * 60 + i * SLOT_MINUTES);
+    editor.append(el("div", "time-label", label));
+    const slot = el("div", "slot", selected.has(i) ? "가능" : "불가능");
+    slot.dataset.index = i;
+    slot.classList.toggle("selected", selected.has(i));
+    slot.onmousedown = (e) => {
+      e.preventDefault();
+      isDragging = true;
+      dragMode = !slot.classList.contains("selected");
+      setSlot(i, dragMode);
+    };
+    slot.onmouseenter = () => {
+      if (isDragging) setSlot(i, dragMode);
+    };
+    slot.onclick = () => setSlot(i, !slot.classList.contains("selected"));
+    editor.append(slot);
+  }
+}
+
+function setSlot(index, selected) {
+  const set = new Set(currentAvailability[editingDateKey] || []);
+  selected ? set.add(index) : set.delete(index);
+  currentAvailability[editingDateKey] = [...set].sort((a, b) => a - b);
+  renderSlotEditor();
+}
+
+function saveDialogSlots() {
+  renderCalendar();
+}
+
+function minutesToText(total) {
+  const hour = Math.floor(total / 60);
+  const minute = total % 60;
+  if (hour === 24) return "00:00";
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+function toDateKey(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function parseDateKey(key) {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+function el(tag, className, text = "") {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+  </script>
+</body>
+</html>
