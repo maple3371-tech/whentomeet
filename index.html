@@ -345,15 +345,30 @@ const $ = (id) => document.getElementById(id);
 $("loginBtn").onclick = () => signInWithPopup(auth, provider);
 $("logoutBtn").onclick = () => signOut(auth);
 
-onAuthStateChanged(auth, (user) => {
+onAuthStateChanged(auth, async (user) => {
   currentUser = user;
   $("userText").textContent = user ? `${user.displayName} 로그인 중` : "로그인이 필요합니다";
   $("loginBtn").classList.toggle("hidden", !!user);
   $("logoutBtn").classList.toggle("hidden", !user);
   setButtonsEnabled(!!user);
+
   if (!user) {
     $("myGroupsList").innerHTML = `<p class="empty-list">로그인 후 확인하기를 누르면 내가 참여한 모든 그룹 코드와 일정을 볼 수 있어요.</p>`;
-    closeCurrentGroup();
+    closeCurrentGroup(true);
+    return;
+  }
+
+  // 새로고침해도 로그인 계정 기준으로 참여 일정과 마지막으로 열었던 그룹을 다시 불러와요.
+  await loadMyGroups().catch((error) => console.warn("참여 일정 불러오기 실패", error));
+  const lastGroupId = localStorage.getItem("lastGroupId");
+  if (lastGroupId) {
+    const lastRef = doc(db, "groups", lastGroupId);
+    const lastSnap = await getDoc(lastRef).catch(() => null);
+    if (lastSnap?.exists() && lastSnap.data().members?.[user.uid]) {
+      openGroup(lastGroupId);
+    } else {
+      localStorage.removeItem("lastGroupId");
+    }
   }
 });
 
@@ -507,9 +522,10 @@ function requireLogin() {
   if (!currentUser) throw new Error("로그인이 필요합니다.");
 }
 
-function closeCurrentGroup() {
+function closeCurrentGroup(clearSavedGroup = false) {
   if (unsubGroup) unsubGroup();
   if (unsubAvailability) unsubAvailability();
+  if (clearSavedGroup) localStorage.removeItem("lastGroupId");
   currentGroupId = null;
   currentGroup = null;
   currentAvailability = {};
@@ -519,6 +535,7 @@ function closeCurrentGroup() {
 
 function openGroup(groupId) {
   currentGroupId = groupId;
+  localStorage.setItem("lastGroupId", groupId);
   $("roomPanel").classList.remove("hidden");
   if (unsubGroup) unsubGroup();
   if (unsubAvailability) unsubAvailability();
@@ -568,13 +585,18 @@ async function loadMyAvailability() {
 async function saveMyAvailability(showAlert = true) {
   requireLogin();
   if (!currentGroupId) return alert("먼저 그룹에 들어가세요.");
-  await setDoc(doc(db, "groups", currentGroupId, "availability", currentUser.uid), {
-    uid: currentUser.uid,
-    name: currentUser.displayName || "이름 없음",
-    days: currentAvailability,
-    updatedAt: serverTimestamp()
-  }, { merge: true });
-  if (showAlert) alert("저장됐어요.");
+  try {
+    await setDoc(doc(db, "groups", currentGroupId, "availability", currentUser.uid), {
+      uid: currentUser.uid,
+      name: currentUser.displayName || "이름 없음",
+      days: currentAvailability,
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    if (showAlert) alert("저장됐어요. 새로고침해도 Firestore에서 다시 불러와요.");
+  } catch (error) {
+    console.error(error);
+    alert("저장에 실패했어요. Firestore Rules가 최신인지, 이 그룹의 멤버로 등록되어 있는지 확인해 주세요.");
+  }
 }
 
 async function leaveCurrentGroup() {
@@ -592,7 +614,7 @@ async function leaveCurrentGroup() {
   await deleteDoc(doc(db, "groups", currentGroupId, "availability", currentUser.uid)).catch(() => {});
   await deleteDoc(doc(db, "groups", currentGroupId, "members", currentUser.uid)).catch(() => {});
   alert("그룹에서 탈퇴했어요.");
-  closeCurrentGroup();
+  closeCurrentGroup(true);
   await loadMyGroups();
 }
 
@@ -619,7 +641,7 @@ async function deleteCurrentGroup() {
     await batch.commit();
 
     alert("일정을 삭제했어요.");
-    closeCurrentGroup();
+    closeCurrentGroup(true);
     await loadMyGroups();
   } catch (error) {
     console.error(error);
@@ -749,7 +771,7 @@ function renderDialogMode() {
   const summary = getDayOverlapSummary(editingDateKey);
   $("dialogDateTitle").textContent = `${editingDateKey} (${weekdays[date.getDay()]})`;
   $("dialogHint").textContent = editMode
-    ? "드래그하거나 클릭해서 오전 8시부터 자정까지 내 가능한 시간을 체크하세요."
+    ? "시간 칸을 클릭해서 오전 8시부터 자정까지 내 가능한 시간을 체크하세요."
     : "기본 화면에서는 수정되지 않아요. 그룹원들이 그날 겹치는 시간을 먼저 확인하세요.";
   $("editDayBtn").classList.toggle("hidden", editMode);
   $("applyWeekdayBtn").classList.toggle("hidden", !editMode);
