@@ -365,18 +365,25 @@ $("createGroupBtn").onclick = async () => {
   requireLogin();
   const name = $("groupNameInput").value.trim() || "새 일정 그룹";
   const groupId = crypto.randomUUID().slice(0, 8).toUpperCase();
+  const memberData = {
+    name: currentUser.displayName || "이름 없음",
+    email: currentUser.email || "",
+    joinedAt: Date.now()
+  };
+
   await setDoc(doc(db, "groups", groupId), {
     name,
     ownerUid: currentUser.uid,
     members: {
-      [currentUser.uid]: {
-        name: currentUser.displayName || "이름 없음",
-        email: currentUser.email || "",
-        joinedAt: Date.now()
-      }
+      [currentUser.uid]: memberData
     },
     createdAt: serverTimestamp()
   });
+
+  // Firestore Rules는 groups/{groupId}/members/{uid} 문서로 멤버 여부를 확인해요.
+  // 그래서 그룹 문서의 members 필드와 별도로 하위 members 문서도 만들어야 해요.
+  await setDoc(doc(db, "groups", groupId, "members", currentUser.uid), memberData, { merge: true });
+
   openGroup(groupId);
   await loadMyGroups();
 };
@@ -388,13 +395,19 @@ $("joinGroupBtn").onclick = async () => {
   const ref = doc(db, "groups", groupId);
   const snap = await getDoc(ref);
   if (!snap.exists()) return alert("그룹을 찾을 수 없습니다.");
+  const memberData = {
+    name: currentUser.displayName || "이름 없음",
+    email: currentUser.email || "",
+    joinedAt: Date.now()
+  };
+
+  // 먼저 하위 members 문서를 만들어 Rules상 멤버로 인정받은 뒤,
+  // 그룹 문서의 members 목록도 갱신해요.
+  await setDoc(doc(db, "groups", groupId, "members", currentUser.uid), memberData, { merge: true });
   await updateDoc(ref, {
-    [`members.${currentUser.uid}`]: {
-      name: currentUser.displayName || "이름 없음",
-      email: currentUser.email || "",
-      joinedAt: Date.now()
-    }
+    [`members.${currentUser.uid}`]: memberData
   });
+
   openGroup(groupId);
   await loadMyGroups();
 };
@@ -577,6 +590,7 @@ async function leaveCurrentGroup() {
     [`members.${currentUser.uid}`]: deleteField()
   });
   await deleteDoc(doc(db, "groups", currentGroupId, "availability", currentUser.uid)).catch(() => {});
+  await deleteDoc(doc(db, "groups", currentGroupId, "members", currentUser.uid)).catch(() => {});
   alert("그룹에서 탈퇴했어요.");
   closeCurrentGroup();
   await loadMyGroups();
